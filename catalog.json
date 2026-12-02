@@ -19,11 +19,11 @@
       "manufacturer": "Kenwood",
       "name": "Kenwood TH-D74",
       "tier": "official",
-      "version": "1.37.0",
+      "version": "1.39.0",
       "config": "configs/kenwood-th-d74.json",
       "minApiVersion": "18.6.0",
-      "downloadUrl": "https://github.com/springfield-ham-radio/radio-module-kenwood/releases/download/v2.30.0/radio-module-kenwood-th-d74-1.37.0.zip",
-      "integrity": "sha256:06835b8afdf29821249306ab6168464baa05ae2ebd3156f341dd5f1ed8fc6155"
+      "downloadUrl": "https://github.com/springfield-ham-radio/radio-module-kenwood/releases/download/v2.32.0/radio-module-kenwood-th-d74-1.39.0.zip",
+      "integrity": "sha256:34b6cf701b31fe438bc1dded9e75847a9c3fc6cb731150064f12ad7d8a3cf3b7"
     },
     {
       "id": "kenwood-tm-d710a",
