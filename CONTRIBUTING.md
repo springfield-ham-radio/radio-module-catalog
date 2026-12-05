@@ -82,7 +82,7 @@ The zip must be attached to a GitHub release marked **prerelease**. The asset na
 
 ```bash
 yarn pack:beta quansheng-uvk5 1
-gh release create beta-quansheng-uvk5-1.0.0-beta.1 --prerelease dist/radio-module-quansheng-uvk5-1.0.0-beta.1.zip
+gh release create beta-quansheng-uvk5-1.0.0-beta.1 --prerelease dist-release/radio-module-quansheng-uvk5-1.0.0-beta.1.zip
 ```
 
 Example entry shape (once `radio-module-quansheng` publishes the first prerelease):
