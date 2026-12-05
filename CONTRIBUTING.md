@@ -74,6 +74,19 @@ Mark an entry when the driver is broken, or when nobody responds for about 90 da
 
 `reason` is a short explanation. `date` is the calendar date (`YYYY-MM-DD`) the entry was marked. Omit `deprecated` when the driver is not deprecated. An official entry can use the same object. Taking over an openly licensed driver is allowed by MIT and Apache-2.0.
 
+## List a beta driver
+
+Beta drivers live in [`catalog-beta.json`](./catalog-beta.json), not in `catalog.json` (ADR 0015). Open a pull request that adds one `modules` entry; Bryan Hunt approves the first listing for that radio id. After that, the hourly sync moves the entry to the newest matching prerelease asset.
+
+The zip must be attached to a GitHub release marked **prerelease**. The asset name is `radio-module-<id>-<major.minor.patch>-beta.<n>.zip` and the config inside the zip must use the same `version` string. In the module repository:
+
+```bash
+yarn pack:beta <id> <n>
+gh release create beta-<id>-<version> --prerelease dist-release/radio-module-<id>-<version>.zip
+```
+
+`tier: community` beta entries are pinned like community stable entries. Graduate by releasing the same `major.minor.patch` as a normal (non-prerelease) release and listing it in `catalog.json`; the sync removes the beta entry when stable sorts higher.
+
 ## What this catalog does not store
 
-A zip installed from a file is **Unverified** in HamBench. Do not add a catalog row for it, and do not set `tier` to `unverified`. A `x.y.z-beta.n` file install is **Beta**. There is no beta catalog.
+A zip installed from a file is **Unverified** in HamBench. Do not add a catalog row for it, and do not set `tier` to `unverified`. A local `x.y.z-beta.n` zip without a catalog row is still **Beta** in the app via the file install path (ADR 0010).

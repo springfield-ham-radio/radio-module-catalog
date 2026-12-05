@@ -2,7 +2,7 @@
 
 Official index of installable radio modules for the HamBench desktop app.
 
-The app fetches [`catalog.json`](./catalog.json) (served via GitHub Pages) and installs only modules listed here. Each entry is one radio: a JSON-only zip named `radio-module-<modelId>-<version>.zip` on a GitHub Release of the corresponding manufacturer `radio-module-*` repository.
+The app fetches [`catalog.json`](./catalog.json) (served via GitHub Pages) and installs only modules listed here. HamBench builds that support [ADR 0015](https://github.com/springfield-ham-radio/ham-radio-docs/blob/main/docs/developer/adr/0015-beta-channel-in-module-catalog.md) may also fetch [`catalog-beta.json`](./catalog-beta.json) when the user turns on **Show beta drivers** or already has a beta driver installed. Each entry is one radio: a JSON-only zip named `radio-module-<modelId>-<version>.zip` on a GitHub Release of the corresponding manufacturer `radio-module-*` repository. Stable entries use a `major.minor.patch` version; beta entries use `major.minor.patch-beta.<n>`.
 
 ## Update workflow
 
@@ -24,7 +24,19 @@ Check the sync locally without writing the file:
 node scripts/update-catalog.mjs --dry-run
 ```
 
-`npm test` covers per-radio release selection across tags, zip reading, schema and `@springfield/ham-radio-registry` validation, and dry-run.
+`npm test` covers per-radio release selection across tags (stable and beta), zip reading, schema and `@springfield/ham-radio-registry` validation, graduation pruning, and dry-run.
+
+## Beta channel
+
+[`catalog-beta.json`](./catalog-beta.json) lists beta drivers whose version is `major.minor.patch-beta.<n>` (ADR 0015). It uses the same schema version and entry fields as `catalog.json`. Older HamBench builds never fetch it, so the stable catalog is unchanged.
+
+**First listing.** Open a pull request that adds one entry to `catalog-beta.json`. Bryan Hunt approves it, the same gate as a new community or stable radio id. The sync does not discover new beta radios; it only refreshes entries already in the file.
+
+**After listing.** The hourly sync (`node scripts/update-catalog.mjs`, both channels when run without `--channel`) scans GitHub **prereleases** for assets named `radio-module-<id>-<version>.zip` where `version` includes `-beta.<n>`, verifies the zip digest and config, and auto-merges updates like stable entries. Publish a beta with `yarn pack:beta <id> <n>` in the module repo and `gh release create beta-<id>-<version> --prerelease <zip>` (tag is not `v*`, so semantic-release ignores it).
+
+**Graduation.** When the same radio id appears in `catalog.json` at a version newer than the beta entry (`1.0.0` is newer than `1.0.0-beta.4`), the next sync removes the beta entry.
+
+**Pull a beta.** Set `deprecated` on the beta entry with `reason` and `date`, same as stable. The entry stays listed until a later pull request removes it. Community beta entries stay pinned like stable community entries.
 
 ### Optional trigger from a module repository
 
