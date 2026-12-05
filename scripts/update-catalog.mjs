@@ -37,7 +37,7 @@ export const PER_RADIO_ASSET_PATTERN =
   /^radio-module-([a-z0-9]+(?:-[a-z0-9]+)+)-((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\.zip$/i;
 
 export const PER_RADIO_BETA_ASSET_PATTERN =
-  /^radio-module-([a-z0-9]+(?:-[a-z0-9]+)+)-((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-beta\.[1-9]\d*)\.zip$/i;
+  /^radio-module-([a-z0-9]+(?:-[a-z0-9]+)+)-((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-beta\.[1-9]\d*)\.zip$/;
 
 export const STABLE_DRIVER_VERSION_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -140,8 +140,7 @@ export function parseBetaPerRadioAssetName(assetName, modelId) {
     return undefined;
   }
   const [, assetModelId, version] = match;
-  // The pattern is case-insensitive; compareDriverVersions throws on "-BETA.n".
-  if (assetModelId !== modelId || !isBetaDriverVersion(version)) {
+  if (assetModelId !== modelId) {
     return undefined;
   }
   return version;

@@ -13,6 +13,7 @@ import {
   configFromZip,
   formatCatalog,
   main,
+  PER_RADIO_BETA_ASSET_PATTERN,
   parseArgs,
   parseBetaPerRadioAssetName,
   parseGithubRepo,
@@ -60,13 +61,19 @@ test("parseBetaPerRadioAssetName accepts beta per-radio assets", () => {
     parseBetaPerRadioAssetName("radio-module-quansheng-uvk5-1.0.0-beta.1.zip", "baofeng-uv5r"),
     undefined,
   );
-  for (const malformed of ["1.0.0-beta.0", "1.0.0-beta.01", "1.0.0-BETA.2", "1.0.0-rc.1"]) {
+  for (const malformed of ["1.0.0-beta.0", "1.0.0-beta.01", "1.0.0-rc.1"]) {
     assert.equal(
       parseBetaPerRadioAssetName(`radio-module-quansheng-uvk5-${malformed}.zip`, "quansheng-uvk5"),
       undefined,
       malformed,
     );
   }
+});
+
+test("the beta asset pattern matches only a lowercase -beta.n", () => {
+  const uppercase = "radio-module-quansheng-uvk5-1.0.0-BETA.2.zip";
+  assert.doesNotMatch(uppercase, PER_RADIO_BETA_ASSET_PATTERN);
+  assert.equal(parseBetaPerRadioAssetName(uppercase, "quansheng-uvk5"), undefined);
 });
 
 test("selectHighestBetaAsset ignores drafts and malformed beta versions", () => {
