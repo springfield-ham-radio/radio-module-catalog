@@ -25,6 +25,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   compareDriverVersions,
+  isBetaDriverVersion,
   parseModuleCatalog,
 } from "@springfield/ham-radio-registry";
 
@@ -41,8 +42,9 @@ export const PER_RADIO_BETA_ASSET_PATTERN =
 export const STABLE_DRIVER_VERSION_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
-export const BETA_DRIVER_VERSION_PATTERN =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.[1-9]\d*$/;
+function isChannelVersion(version, channel) {
+  return channel === "beta" ? isBetaDriverVersion(version) : STABLE_DRIVER_VERSION_PATTERN.test(version);
+}
 
 export function parseArgs(argv) {
   const options = {
@@ -308,8 +310,6 @@ export function configFromZip(buffer, expectedModelId, { channel = "stable" } = 
   const name = parsed?.id?.name;
   const version = parsed?.version;
   const minApiVersion = parsed?.minApiVersion;
-  const versionPattern =
-    channel === "beta" ? BETA_DRIVER_VERSION_PATTERN : STABLE_DRIVER_VERSION_PATTERN;
 
   if (typeof modelId !== "string" || modelId.length === 0) {
     throw new Error(`${entry.name} is missing id.model`);
@@ -320,7 +320,7 @@ export function configFromZip(buffer, expectedModelId, { channel = "stable" } = 
   if (typeof name !== "string" || name.length === 0) {
     throw new Error(`${entry.name} is missing id.name`);
   }
-  if (typeof version !== "string" || !versionPattern.test(version)) {
+  if (typeof version !== "string" || !isChannelVersion(version, channel)) {
     const versionMessage =
       channel === "beta"
         ? `${entry.name} is missing a beta driver version`
@@ -483,13 +483,11 @@ export function formatCatalog(catalog) {
 
 export function validateCatalog(catalog, schema, { channel = "stable", catalogLabel } = {}) {
   const label = catalogLabel || (channel === "beta" ? "catalog-beta.json" : "catalog.json");
-  const versionPattern =
-    channel === "beta" ? BETA_DRIVER_VERSION_PATTERN : STABLE_DRIVER_VERSION_PATTERN;
   const errors = [];
   checkSchema(catalog, schema, "catalog", errors);
   if (catalog && Array.isArray(catalog.modules)) {
     catalog.modules.forEach((moduleEntry, index) => {
-      if (moduleEntry && typeof moduleEntry.version === "string" && !versionPattern.test(moduleEntry.version)) {
+      if (moduleEntry && typeof moduleEntry.version === "string" && !isChannelVersion(moduleEntry.version, channel)) {
         const expected =
           channel === "beta"
             ? "a major.minor.patch-beta.n version"
