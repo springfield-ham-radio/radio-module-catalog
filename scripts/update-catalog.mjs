@@ -847,7 +847,6 @@ export async function syncCatalog(catalog, { channel = "stable", token, fetchImp
 export async function syncCatalogChannel(catalogPath, channel, {
   dryRun,
   schema,
-  schemaPath,
   stableCatalogForPrune,
   token,
   fetchImpl,
@@ -871,7 +870,7 @@ export async function syncCatalogChannel(catalogPath, channel, {
     writeFileSync(catalogPath, nextText);
   }
 
-  return { catalogPath, catalogLabel, channel, nextCatalog, wrote, changes, dryRun };
+  return { catalogPath, catalogLabel, channel, nextCatalog, wrote, changes };
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env, fetchImpl = fetch) {

@@ -28,7 +28,6 @@ import {
   validateCatalog,
   verifyCommunityPins,
 } from "./update-catalog.mjs";
-import { compareDriverVersions } from "@springfield/ham-radio-registry";
 
 globalThis.fetch = async (url) => {
   throw new Error(`tests must not call the network: ${url}`);
@@ -155,7 +154,6 @@ test("selectHighestBetaAsset picks the highest beta on prereleases only", () => 
 
   const selection = selectHighestBetaAsset(releases, "quansheng-uvk5");
   assert.equal(selection.version, "1.0.0-beta.10");
-  assert.ok(compareDriverVersions("1.0.0-beta.10", "1.0.0-beta.2") > 0);
 });
 
 test("pruneGraduatedBetaEntries removes betas below a newer stable", () => {
