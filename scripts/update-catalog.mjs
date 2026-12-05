@@ -140,7 +140,8 @@ export function parseBetaPerRadioAssetName(assetName, modelId) {
     return undefined;
   }
   const [, assetModelId, version] = match;
-  if (assetModelId !== modelId) {
+  // The pattern is case-insensitive; compareDriverVersions throws on "-BETA.n".
+  if (assetModelId !== modelId || !isBetaDriverVersion(version)) {
     return undefined;
   }
   return version;

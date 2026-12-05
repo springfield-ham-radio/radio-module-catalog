@@ -59,6 +59,34 @@ test("parseBetaPerRadioAssetName accepts beta per-radio assets", () => {
     parseBetaPerRadioAssetName("radio-module-quansheng-uvk5-1.0.0-beta.1.zip", "baofeng-uv5r"),
     undefined,
   );
+  for (const malformed of ["1.0.0-beta.0", "1.0.0-beta.01", "1.0.0-BETA.2", "1.0.0-rc.1"]) {
+    assert.equal(
+      parseBetaPerRadioAssetName(`radio-module-quansheng-uvk5-${malformed}.zip`, "quansheng-uvk5"),
+      undefined,
+      malformed,
+    );
+  }
+});
+
+test("selectHighestBetaAsset ignores drafts and malformed beta versions", () => {
+  const prerelease = (tagName, assetName, extra = {}) => ({
+    tag_name: tagName,
+    draft: false,
+    prerelease: true,
+    assets: [{ name: assetName, browser_download_url: `https://example.com/${assetName}` }],
+    ...extra,
+  });
+  const releases = [
+    prerelease("beta-quansheng-uvk5-1.0.0-beta.9", "radio-module-quansheng-uvk5-1.0.0-beta.9.zip", {
+      draft: true,
+    }),
+    prerelease("beta-quansheng-uvk5-1.0.0-BETA.8", "radio-module-quansheng-uvk5-1.0.0-BETA.8.zip"),
+    prerelease("beta-quansheng-uvk5-1.0.1-beta.0", "radio-module-quansheng-uvk5-1.0.1-beta.0.zip"),
+    prerelease("beta-quansheng-uvk5-1.0.0-beta.3", "radio-module-quansheng-uvk5-1.0.0-beta.3.zip"),
+  ];
+
+  assert.equal(selectHighestBetaAsset(releases, "quansheng-uvk5").version, "1.0.0-beta.3");
+  assert.equal(selectHighestBetaAsset(releases.slice(0, 3), "quansheng-uvk5"), undefined);
 });
 
 test("selectHighestBetaAsset picks the highest beta on prereleases only", () => {
