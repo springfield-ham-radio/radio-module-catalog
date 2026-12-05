@@ -13,6 +13,7 @@ import {
   configFromZip,
   formatCatalog,
   main,
+  parseArgs,
   parseBetaPerRadioAssetName,
   parseGithubRepo,
   parsePerRadioAssetName,
@@ -23,6 +24,7 @@ import {
   selectHighestPerRadioAsset,
   sha256Integrity,
   syncCatalog,
+  syncCatalogChannel,
   validateCatalog,
   verifyCommunityPins,
 } from "./update-catalog.mjs";
@@ -175,6 +177,154 @@ test("pruneGraduatedBetaEntries removes betas below a newer stable", () => {
   assert.equal(result.changes.length, 1);
   assert.equal(result.changes[0].action, "graduated");
   assert.equal(result.changes[0].from, "1.0.0-beta.2");
+});
+
+test("pruneGraduatedBetaEntries keeps a beta with no stable entry", () => {
+  const betaCatalog = { schemaVersion: 3, modules: [quanshengBetaSeed("1.0.0-beta.2")] };
+  const stableCatalog = { schemaVersion: 3, modules: [kenwoodCatalogSeed("kenwood-th-f6", "1.11.0")] };
+
+  const result = pruneGraduatedBetaEntries(betaCatalog, stableCatalog);
+  assert.deepEqual(result.catalog.modules, betaCatalog.modules);
+  assert.deepEqual(result.changes, []);
+});
+
+test("syncCatalog beta moves a listed entry to the newest prerelease asset", async () => {
+  const base = "https://github.com/springfield-ham-radio/radio-module-quansheng/releases/download";
+  const beta2Zip = betaZip("quansheng-uvk5", "1.0.0-beta.2", "Quansheng UV-K5");
+  const stableZip = betaZip("quansheng-uvk5", "1.0.1", "Quansheng UV-K5");
+  const beta2Url = `${base}/beta-quansheng-uvk5-1.0.0-beta.2/radio-module-quansheng-uvk5-1.0.0-beta.2.zip`;
+  const stableUrl = `${base}/v1.0.1/radio-module-quansheng-uvk5-1.0.1.zip`;
+  const releases = [
+    {
+      tag_name: "v1.0.1",
+      draft: false,
+      prerelease: false,
+      assets: [
+        {
+          name: "radio-module-quansheng-uvk5-1.0.1.zip",
+          browser_download_url: stableUrl,
+          digest: sha256Integrity(stableZip),
+        },
+      ],
+    },
+    {
+      tag_name: "beta-quansheng-uvk5-1.0.0-beta.2",
+      draft: false,
+      prerelease: true,
+      assets: [
+        {
+          name: "radio-module-quansheng-uvk5-1.0.0-beta.2.zip",
+          browser_download_url: beta2Url,
+          digest: sha256Integrity(beta2Zip),
+        },
+      ],
+    },
+  ];
+  const fetchImpl = async (url) => {
+    const href = String(url);
+    if (href.includes("/releases?")) {
+      return { ok: true, json: async () => releases };
+    }
+    if (href === beta2Url) {
+      return { ok: true, arrayBuffer: async () => bufferSlice(beta2Zip) };
+    }
+    if (href === stableUrl) {
+      return { ok: true, arrayBuffer: async () => bufferSlice(stableZip) };
+    }
+    throw new Error(`unexpected URL ${href}`);
+  };
+
+  const result = await syncCatalog(
+    { schemaVersion: 3, modules: [quanshengBetaSeed("1.0.0-beta.1")] },
+    { channel: "beta", fetchImpl },
+  );
+  assert.equal(result.catalog.modules[0].version, "1.0.0-beta.2");
+  assert.equal(result.catalog.modules[0].downloadUrl, beta2Url);
+  assert.equal(result.catalog.modules[0].integrity, sha256Integrity(beta2Zip));
+  assert.equal(result.changes[0].action, "updated");
+  validateCatalog(result.catalog, schema, { channel: "beta" });
+});
+
+test("syncCatalog beta keeps a verified entry and rejects a placeholder when no prerelease asset exists", async () => {
+  const fetchImpl = async (url) => {
+    if (String(url).includes("/releases?")) {
+      return { ok: true, json: async () => [] };
+    }
+    throw new Error(`unexpected URL ${url}`);
+  };
+
+  const kept = await syncCatalog(
+    { schemaVersion: 3, modules: [quanshengBetaSeed("1.0.0-beta.1")] },
+    { channel: "beta", fetchImpl },
+  );
+  assert.equal(kept.changes[0].action, "unchanged");
+  assert.deepEqual(kept.catalog.modules, [quanshengBetaSeed("1.0.0-beta.1")]);
+
+  await assert.rejects(
+    syncCatalog(
+      {
+        schemaVersion: 3,
+        modules: [{ ...quanshengBetaSeed("1.0.0-beta.1"), integrity: `sha256:${"0".repeat(64)}` }],
+      },
+      { channel: "beta", fetchImpl },
+    ),
+    /<beta-version>\.zip and its integrity is a placeholder/,
+  );
+});
+
+test("syncCatalogChannel beta prunes graduated entries against the stable catalog", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "catalog-beta-"));
+  const betaPath = join(directory, "catalog-beta.json");
+  writeFileSync(betaPath, formatCatalog({ schemaVersion: 3, modules: [quanshengBetaSeed("1.0.0-beta.2")] }));
+  const fetchImpl = async (url) => {
+    if (String(url).includes("/releases?")) {
+      return { ok: true, json: async () => [] };
+    }
+    throw new Error(`unexpected URL ${url}`);
+  };
+
+  try {
+    const result = await syncCatalogChannel(betaPath, "beta", {
+      schema,
+      stableCatalogForPrune: { schemaVersion: 3, modules: [quanshengStableSeed("1.0.0")] },
+      fetchImpl,
+    });
+    assert.equal(result.wrote, true);
+    assert.deepEqual(
+      result.changes.map((change) => change.action),
+      ["unchanged", "graduated"],
+    );
+    assert.equal(readFileSync(betaPath, "utf8"), formatCatalog({ schemaVersion: 3, modules: [] }));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("main without --channel runs the stable pass then the beta pass", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "catalog-both-"));
+  const catalogPath = join(directory, "catalog.json");
+  writeFileSync(catalogPath, formatCatalog({ schemaVersion: 3, modules: [communityCatalogSeed()] }));
+  const originalLog = console.log;
+  console.log = () => {};
+
+  try {
+    const report = await main(["--dry-run", "--catalog", catalogPath], {}, async (url) => {
+      throw new Error(`unexpected URL ${url}`);
+    });
+    assert.deepEqual(
+      report.channels.map((entry) => entry.channel),
+      ["stable", "beta"],
+    );
+    assert.equal(report.channels[0].catalogPath, catalogPath);
+  } finally {
+    console.log = originalLog;
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("parseArgs accepts only the stable and beta channels", () => {
+  assert.equal(parseArgs(["--channel", "beta"]).channel, "beta");
+  assert.throws(() => parseArgs(["--channel", "alpha"]), /--channel must be stable or beta/);
 });
 
 test("validateCatalog enforces channel-specific versions", () => {
@@ -501,6 +651,15 @@ test("applyVerifiedAsset rejects a draft and a checksum that does not match the 
       applyVerifiedAsset(
         current,
         { asset, release: { tag_name: "v3.7.1", draft: true, prerelease: false }, version: "3.7.1" },
+        zip,
+      ),
+    /not a published release/,
+  );
+  assert.throws(
+    () =>
+      applyVerifiedAsset(
+        current,
+        { asset, release: { tag_name: "v3.7.1", draft: false, prerelease: true }, version: "3.7.1" },
         zip,
       ),
     /not a published release/,
