@@ -204,12 +204,7 @@ export function selectHighestBetaAsset(releases, modelId) {
       if (!version) {
         continue;
       }
-      if (
-        !best ||
-        compareDriverVersions(version, best.version) > 0 ||
-        (compareDriverVersions(version, best.version) === 0 &&
-          compareSemver(versionFromTag(release.tag_name), versionFromTag(best.release.tag_name)) > 0)
-      ) {
+      if (!best || compareDriverVersions(version, best.version) > 0) {
         best = { asset, release, version };
       }
     }

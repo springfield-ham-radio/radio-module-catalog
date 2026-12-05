@@ -89,6 +89,20 @@ test("selectHighestBetaAsset ignores drafts and malformed beta versions", () => 
   assert.equal(selectHighestBetaAsset(releases.slice(0, 3), "quansheng-uvk5"), undefined);
 });
 
+test("selectHighestBetaAsset accepts the same beta asset on two prereleases", () => {
+  const assetName = "radio-module-quansheng-uvk5-1.0.0-beta.1.zip";
+  const releases = ["beta-quansheng-uvk5-1.0.0-beta.1-respin", "beta-quansheng-uvk5-1.0.0-beta.1"].map(
+    (tagName) => ({
+      tag_name: tagName,
+      draft: false,
+      prerelease: true,
+      assets: [{ name: assetName, browser_download_url: `https://example.com/${tagName}/${assetName}` }],
+    }),
+  );
+
+  assert.equal(selectHighestBetaAsset(releases, "quansheng-uvk5").version, "1.0.0-beta.1");
+});
+
 test("selectHighestBetaAsset picks the highest beta on prereleases only", () => {
   const releases = [
     {
