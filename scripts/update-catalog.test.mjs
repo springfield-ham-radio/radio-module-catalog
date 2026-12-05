@@ -196,10 +196,13 @@ test("validateCatalog enforces channel-specific versions", () => {
 });
 
 test("catalog-beta.json ships empty and validates", () => {
-  const beta = JSON.parse(readFileSync(new URL("../catalog-beta.json", import.meta.url), "utf8"));
+  const text = readFileSync(new URL("../catalog-beta.json", import.meta.url), "utf8");
+  const beta = JSON.parse(text);
   assert.equal(beta.schemaVersion, 3);
   assert.deepEqual(beta.modules, []);
   validateCatalog(beta, schema, { channel: "beta" });
+  // A sync with nothing to change must leave the file byte-identical, or it opens a sync PR.
+  assert.equal(formatCatalog(beta), text);
 });
 
 test("applyVerifiedAsset beta requires a prerelease and matching beta config", () => {

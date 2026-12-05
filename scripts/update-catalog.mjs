@@ -459,6 +459,10 @@ function catalogJsonValue(key, value) {
 export function formatCatalog(catalog) {
   const lines = ["{"];
   lines.push(`  "schemaVersion": ${catalog.schemaVersion},`);
+  if (catalog.modules.length === 0) {
+    lines.push('  "modules": []', "}");
+    return `${lines.join("\n")}\n`;
+  }
   lines.push('  "modules": [');
 
   catalog.modules.forEach((moduleEntry, moduleIndex) => {
