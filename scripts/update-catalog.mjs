@@ -880,7 +880,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
 
   for (const channel of runs) {
     const catalogPath =
-      options.catalogPath && runs.length === 1
+      options.catalogPath && (runs.length === 1 || channel === "stable")
         ? options.catalogPath
         : defaultCatalogPath(channel);
 

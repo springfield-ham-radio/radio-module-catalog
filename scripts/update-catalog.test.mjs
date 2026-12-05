@@ -991,8 +991,6 @@ test("dry-run does not write the catalog", async () => {
     const report = await main(
       [
         "--dry-run",
-        "--channel",
-        "stable",
         "--catalog",
         catalogPath,
         "--schema",
