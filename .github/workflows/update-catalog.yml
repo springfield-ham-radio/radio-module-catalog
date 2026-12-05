@@ -55,27 +55,27 @@ jobs:
       - name: Install sync dependencies
         run: npm ci
 
-      - name: Refresh catalog.json from published module releases
+      - name: Refresh catalogs from published module releases
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/update-catalog.mjs --report /tmp/sync-report.json
 
-      - name: Validate refreshed catalog
+      - name: Validate refreshed catalogs
         run: |
           node --input-type=module -e "
           import { readFileSync } from 'node:fs';
           import { validateCatalog } from './scripts/update-catalog.mjs';
           const schema = JSON.parse(readFileSync('catalog.schema.json', 'utf8'));
-          const catalog = JSON.parse(readFileSync('catalog.json', 'utf8'));
-          validateCatalog(catalog, schema);
+          validateCatalog(JSON.parse(readFileSync('catalog.json', 'utf8')), schema, { channel: 'stable' });
+          validateCatalog(JSON.parse(readFileSync('catalog-beta.json', 'utf8')), schema, { channel: 'beta' });
           "
 
       - name: Open, auto-merge, and deploy catalog sync pull request
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if git diff --quiet -- catalog.json; then
-            echo "Catalog already matches the latest published module releases."
+          if git diff --quiet -- catalog.json catalog-beta.json; then
+            echo "Catalogs already match the latest published module releases."
             exit 0
           fi
 
@@ -92,7 +92,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$branch"
-          git add catalog.json
+          git add catalog.json catalog-beta.json
           git commit -m "chore: sync radio module releases"
           git push --force origin "HEAD:${branch}"
 
@@ -104,7 +104,10 @@ jobs:
               "",
           ]
           for change in report["changes"]:
-              lines.append(f"- `{change['id']}`: {change['action']} {change['from']} -> {change['to']}")
+              channel = change.get("channel", "stable")
+              lines.append(
+                  f"- `{change['id']}` ({channel}): {change['action']} {change['from']} -> {change['to']}"
+              )
           lines.extend([
               "",
               "Opened by the Update module catalog workflow. It enables auto-merge (squash, delete branch) after validation in the same workflow run.",

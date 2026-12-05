@@ -6,6 +6,6 @@
     "test": "node --test scripts/update-catalog.test.mjs"
   },
   "devDependencies": {
-    "@springfield/ham-radio-registry": "2.0.0"
+    "@springfield/ham-radio-registry": "^2.3.0"
   }
 }

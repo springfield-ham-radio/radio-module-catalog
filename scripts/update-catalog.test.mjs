@@ -13,16 +13,20 @@ import {
   configFromZip,
   formatCatalog,
   main,
+  parseBetaPerRadioAssetName,
   parseGithubRepo,
   parsePerRadioAssetName,
   isPlaceholderIntegrity,
   moduleTier,
+  pruneGraduatedBetaEntries,
+  selectHighestBetaAsset,
   selectHighestPerRadioAsset,
   sha256Integrity,
   syncCatalog,
   validateCatalog,
   verifyCommunityPins,
 } from "./update-catalog.mjs";
+import { compareDriverVersions } from "@springfield/ham-radio-registry";
 
 globalThis.fetch = async (url) => {
   throw new Error(`tests must not call the network: ${url}`);
@@ -36,6 +40,187 @@ test("parseGithubRepo reads the module repository from a release download URL", 
       "https://github.com/springfield-ham-radio/radio-module-kenwood/releases/download/v1.9.2/radio-module-kenwood-th-f6-1.9.2.zip",
     ),
     { owner: "springfield-ham-radio", repo: "radio-module-kenwood" },
+  );
+});
+
+test("parseBetaPerRadioAssetName accepts beta per-radio assets", () => {
+  assert.equal(
+    parseBetaPerRadioAssetName(
+      "radio-module-quansheng-uvk5-1.0.0-beta.1.zip",
+      "quansheng-uvk5",
+    ),
+    "1.0.0-beta.1",
+  );
+  assert.equal(
+    parseBetaPerRadioAssetName("radio-module-quansheng-uvk5-1.0.0.zip", "quansheng-uvk5"),
+    undefined,
+  );
+  assert.equal(
+    parseBetaPerRadioAssetName("radio-module-quansheng-uvk5-1.0.0-beta.1.zip", "baofeng-uv5r"),
+    undefined,
+  );
+});
+
+test("selectHighestBetaAsset picks the highest beta on prereleases only", () => {
+  const releases = [
+    {
+      tag_name: "beta-quansheng-uvk5-1.0.0-beta.10",
+      draft: false,
+      prerelease: true,
+      assets: [
+        {
+          name: "radio-module-quansheng-uvk5-1.0.0-beta.10.zip",
+          browser_download_url: "https://example.com/b10.zip",
+        },
+      ],
+    },
+    {
+      tag_name: "beta-quansheng-uvk5-1.0.0-beta.2",
+      draft: false,
+      prerelease: true,
+      assets: [
+        {
+          name: "radio-module-quansheng-uvk5-1.0.0-beta.2.zip",
+          browser_download_url: "https://example.com/b2.zip",
+        },
+      ],
+    },
+    {
+      tag_name: "v1.0.0",
+      draft: false,
+      prerelease: false,
+      assets: [
+        {
+          name: "radio-module-quansheng-uvk5-1.0.0-beta.99.zip",
+          browser_download_url: "https://example.com/wrong-channel.zip",
+        },
+      ],
+    },
+    {
+      tag_name: "beta-quansheng-uvk5-1.0.0",
+      draft: false,
+      prerelease: true,
+      assets: [
+        {
+          name: "radio-module-quansheng-uvk5-1.0.0.zip",
+          browser_download_url: "https://example.com/stable-name.zip",
+        },
+      ],
+    },
+  ];
+
+  const selection = selectHighestBetaAsset(releases, "quansheng-uvk5");
+  assert.equal(selection.version, "1.0.0-beta.10");
+  assert.ok(compareDriverVersions("1.0.0-beta.10", "1.0.0-beta.2") > 0);
+});
+
+test("pruneGraduatedBetaEntries removes betas below a newer stable", () => {
+  const betaCatalog = {
+    schemaVersion: 3,
+    modules: [
+      quanshengBetaSeed("1.0.0-beta.2"),
+      quanshengBetaSeed("1.0.1-beta.1"),
+    ],
+  };
+  const stableCatalog = {
+    schemaVersion: 3,
+    modules: [quanshengStableSeed("1.0.0")],
+  };
+
+  const result = pruneGraduatedBetaEntries(betaCatalog, stableCatalog);
+  assert.equal(result.catalog.modules.length, 1);
+  assert.equal(result.catalog.modules[0].version, "1.0.1-beta.1");
+  assert.equal(result.changes.length, 1);
+  assert.equal(result.changes[0].action, "graduated");
+  assert.equal(result.changes[0].from, "1.0.0-beta.2");
+});
+
+test("validateCatalog enforces channel-specific versions", () => {
+  const betaInStable = {
+    schemaVersion: 3,
+    modules: [{ ...quanshengBetaSeed("1.0.0-beta.1") }],
+  };
+  assert.throws(() => validateCatalog(betaInStable, schema, { channel: "stable" }), /major\.minor\.patch/);
+
+  const stableInBeta = {
+    schemaVersion: 3,
+    modules: [{ ...quanshengStableSeed("1.0.0") }],
+  };
+  assert.throws(() => validateCatalog(stableInBeta, schema, { channel: "beta" }), /beta\.n/);
+
+  validateCatalog({ schemaVersion: 3, modules: [quanshengBetaSeed("1.0.0-beta.1")] }, schema, {
+    channel: "beta",
+  });
+});
+
+test("catalog-beta.json ships empty and validates", () => {
+  const beta = JSON.parse(readFileSync(new URL("../catalog-beta.json", import.meta.url), "utf8"));
+  assert.equal(beta.schemaVersion, 3);
+  assert.deepEqual(beta.modules, []);
+  validateCatalog(beta, schema, { channel: "beta" });
+});
+
+test("applyVerifiedAsset beta requires a prerelease and matching beta config", () => {
+  const zip = betaZip("quansheng-uvk5", "1.0.0-beta.1", "Quansheng UV-K5");
+  const integrity = sha256Integrity(zip);
+  const current = quanshengBetaSeed("1.0.0-beta.1");
+  const asset = {
+    name: "radio-module-quansheng-uvk5-1.0.0-beta.1.zip",
+    browser_download_url:
+      "https://github.com/springfield-ham-radio/radio-module-quansheng/releases/download/beta-quansheng-uvk5-1.0.0-beta.1/radio-module-quansheng-uvk5-1.0.0-beta.1.zip",
+    digest: integrity,
+  };
+  const release = { tag_name: "beta-quansheng-uvk5-1.0.0-beta.1", draft: false, prerelease: true };
+
+  const result = applyVerifiedAsset(
+    current,
+    { asset, release, version: "1.0.0-beta.1" },
+    zip,
+    "beta",
+  );
+  assert.equal(result.module.version, "1.0.0-beta.1");
+  validateCatalog({ schemaVersion: 3, modules: [result.module] }, schema, { channel: "beta" });
+
+  assert.throws(
+    () =>
+      applyVerifiedAsset(
+        current,
+        {
+          asset,
+          release: { ...release, prerelease: false },
+          version: "1.0.0-beta.1",
+        },
+        zip,
+        "beta",
+      ),
+    /not a prerelease/,
+  );
+  assert.throws(
+    () =>
+      applyVerifiedAsset(
+        current,
+        { asset: { ...asset, digest: `sha256:${"ab".repeat(32)}` }, release, version: "1.0.0-beta.1" },
+        zip,
+        "beta",
+      ),
+    /does not match release asset digest/,
+  );
+
+  const badConfigZip = betaZip("quansheng-uvk5", "1.0.0-beta.2", "Quansheng UV-K5");
+  const badDigest = sha256Integrity(badConfigZip);
+  assert.throws(
+    () =>
+      applyVerifiedAsset(
+        current,
+        {
+          asset: { ...asset, digest: badDigest },
+          release,
+          version: "1.0.0-beta.1",
+        },
+        badConfigZip,
+        "beta",
+      ),
+    /does not match asset version/,
   );
 });
 
@@ -764,6 +949,8 @@ test("dry-run does not write the catalog", async () => {
     const report = await main(
       [
         "--dry-run",
+        "--channel",
+        "stable",
         "--catalog",
         catalogPath,
         "--schema",
@@ -801,6 +988,49 @@ function communityCatalogSeed() {
       "https://github.com/example-club/radio-module-example/releases/download/v1.2.3/radio-module-example-ht-1.2.3.zip",
     integrity: "sha256:2020c229dc81230f8305464e2eb327e508e21b41ea4651f1a60b9f18672da9ce",
   };
+}
+
+function quanshengBetaSeed(version) {
+  return {
+    id: "quansheng-uvk5",
+    package: "@springfield/radio-module-quansheng-uvk5",
+    manufacturer: "Quansheng",
+    name: "Quansheng UV-K5",
+    version,
+    config: "configs/quansheng-uvk5.json",
+    minApiVersion: "18.8.0",
+    downloadUrl: `https://github.com/springfield-ham-radio/radio-module-quansheng/releases/download/beta-quansheng-uvk5-${version}/radio-module-quansheng-uvk5-${version}.zip`,
+    integrity: "sha256:2020c229dc81230f8305464e2eb327e508e21b41ea4651f1a60b9f18672da9ce",
+  };
+}
+
+function quanshengStableSeed(version) {
+  return {
+    id: "quansheng-uvk5",
+    package: "@springfield/radio-module-quansheng-uvk5",
+    manufacturer: "Quansheng",
+    name: "Quansheng UV-K5",
+    version,
+    config: "configs/quansheng-uvk5.json",
+    minApiVersion: "18.8.0",
+    downloadUrl: `https://github.com/springfield-ham-radio/radio-module-quansheng/releases/download/v${version}/radio-module-quansheng-uvk5-${version}.zip`,
+    integrity: "sha256:2020c229dc81230f8305464e2eb327e508e21b41ea4651f1a60b9f18672da9ce",
+  };
+}
+
+function betaZip(modelId, version, name) {
+  return storedZip([
+    {
+      name: `configs/${modelId}.json`,
+      content: Buffer.from(
+        JSON.stringify({
+          id: { model: modelId, name },
+          version,
+          minApiVersion: "18.8.0",
+        }),
+      ),
+    },
+  ]);
 }
 
 function kenwoodCatalogSeed(modelId, version) {

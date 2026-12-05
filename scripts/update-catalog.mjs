@@ -3,7 +3,10 @@
  * Refresh catalog.json from published per-radio GitHub Release assets (ADR 0009).
  *
  * Usage:
- *   node scripts/update-catalog.mjs [--dry-run] [--catalog path] [--schema path] [--report path]
+ *   node scripts/update-catalog.mjs [--dry-run] [--channel stable|beta] [--catalog path] [--schema path] [--report path]
+ *
+ * With no --channel, runs the stable sync on catalog.json then the beta sync on catalog-beta.json
+ * (including graduation pruning against the stable catalog).
  *
  * For each catalog entry, resolves the manufacturer repo from downloadUrl, scans every
  * published release (drafts and prereleases are skipped), considers assets named
@@ -20,7 +23,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseModuleCatalog } from "@springfield/ham-radio-registry";
+import {
+  compareDriverVersions,
+  parseModuleCatalog,
+} from "@springfield/ham-radio-registry";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDirectory, "..");
@@ -29,10 +35,20 @@ const repoRoot = resolve(scriptDirectory, "..");
 export const PER_RADIO_ASSET_PATTERN =
   /^radio-module-([a-z0-9]+(?:-[a-z0-9]+)+)-((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\.zip$/i;
 
+export const PER_RADIO_BETA_ASSET_PATTERN =
+  /^radio-module-([a-z0-9]+(?:-[a-z0-9]+)+)-((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-beta\.[1-9]\d*)\.zip$/i;
+
+export const STABLE_DRIVER_VERSION_PATTERN =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+export const BETA_DRIVER_VERSION_PATTERN =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.[1-9]\d*$/;
+
 export function parseArgs(argv) {
   const options = {
     dryRun: false,
-    catalogPath: resolve(repoRoot, "catalog.json"),
+    channel: "",
+    catalogPath: "",
     schemaPath: resolve(repoRoot, "catalog.schema.json"),
     reportPath: "",
   };
@@ -41,6 +57,11 @@ export function parseArgs(argv) {
     const arg = argv[index];
     if (arg === "--dry-run") {
       options.dryRun = true;
+    } else if (arg === "--channel") {
+      options.channel = argv[++index];
+      if (options.channel !== "stable" && options.channel !== "beta") {
+        throw new Error(`--channel must be stable or beta, got ${options.channel}`);
+      }
     } else if (arg === "--catalog") {
       options.catalogPath = resolve(argv[++index]);
     } else if (arg === "--schema") {
@@ -53,6 +74,17 @@ export function parseArgs(argv) {
   }
 
   return options;
+}
+
+export function defaultCatalogPath(channel) {
+  return resolve(repoRoot, channel === "beta" ? "catalog-beta.json" : "catalog.json");
+}
+
+export function channelsToRun(channelOption) {
+  if (channelOption === "stable" || channelOption === "beta") {
+    return [channelOption];
+  }
+  return ["stable", "beta"];
 }
 
 export function parseGithubRepo(downloadUrl) {
@@ -100,6 +132,18 @@ export function parsePerRadioAssetName(assetName, modelId) {
   return version;
 }
 
+export function parseBetaPerRadioAssetName(assetName, modelId) {
+  const match = PER_RADIO_BETA_ASSET_PATTERN.exec(assetName);
+  if (!match) {
+    return undefined;
+  }
+  const [, assetModelId, version] = match;
+  if (assetModelId !== modelId) {
+    return undefined;
+  }
+  return version;
+}
+
 export function expectedPerRadioAssetName(modelId, version) {
   return `radio-module-${modelId}-${version}.zip`;
 }
@@ -128,6 +172,39 @@ export function selectHighestPerRadioAsset(releases, modelId) {
         !best ||
         compareSemver(version, best.version) > 0 ||
         (compareSemver(version, best.version) === 0 &&
+          compareSemver(versionFromTag(release.tag_name), versionFromTag(best.release.tag_name)) > 0)
+      ) {
+        best = { asset, release, version };
+      }
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Collect the highest beta per-radio asset for modelId across prerelease GitHub releases.
+ */
+export function selectHighestBetaAsset(releases, modelId) {
+  let best;
+
+  for (const release of releases || []) {
+    if (release.draft || !release.prerelease) {
+      continue;
+    }
+
+    for (const asset of release.assets || []) {
+      if (typeof asset?.name !== "string") {
+        continue;
+      }
+      const version = parseBetaPerRadioAssetName(asset.name, modelId);
+      if (!version) {
+        continue;
+      }
+      if (
+        !best ||
+        compareDriverVersions(version, best.version) > 0 ||
+        (compareDriverVersions(version, best.version) === 0 &&
           compareSemver(versionFromTag(release.tag_name), versionFromTag(best.release.tag_name)) > 0)
       ) {
         best = { asset, release, version };
@@ -218,7 +295,7 @@ function findEndOfCentralDirectory(data) {
   throw new Error("zip end of central directory not found");
 }
 
-export function configFromZip(buffer, expectedModelId) {
+export function configFromZip(buffer, expectedModelId, { channel = "stable" } = {}) {
   const configs = readZipEntries(buffer).filter((entry) => /^configs\/[^/]+\.json$/.test(entry.name));
 
   if (configs.length !== 1) {
@@ -231,6 +308,8 @@ export function configFromZip(buffer, expectedModelId) {
   const name = parsed?.id?.name;
   const version = parsed?.version;
   const minApiVersion = parsed?.minApiVersion;
+  const versionPattern =
+    channel === "beta" ? BETA_DRIVER_VERSION_PATTERN : STABLE_DRIVER_VERSION_PATTERN;
 
   if (typeof modelId !== "string" || modelId.length === 0) {
     throw new Error(`${entry.name} is missing id.model`);
@@ -241,8 +320,12 @@ export function configFromZip(buffer, expectedModelId) {
   if (typeof name !== "string" || name.length === 0) {
     throw new Error(`${entry.name} is missing id.name`);
   }
-  if (typeof version !== "string" || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
-    throw new Error(`${entry.name} is missing a major.minor.patch version`);
+  if (typeof version !== "string" || !versionPattern.test(version)) {
+    const versionMessage =
+      channel === "beta"
+        ? `${entry.name} is missing a beta driver version`
+        : `${entry.name} is missing a major.minor.patch version`;
+    throw new Error(versionMessage);
   }
   if (typeof minApiVersion !== "string" || minApiVersion.length === 0) {
     throw new Error(`${entry.name} is missing minApiVersion`);
@@ -260,11 +343,17 @@ export function configFromZip(buffer, expectedModelId) {
   };
 }
 
-export function applyVerifiedAsset(moduleEntry, selection, zipBuffer) {
+export function applyVerifiedAsset(moduleEntry, selection, zipBuffer, channel = "stable") {
   const { asset, release, version: assetVersion } = selection;
 
-  if (release.draft || release.prerelease) {
+  if (release.draft) {
     throw new Error(`${moduleEntry.id} release ${release.tag_name} is not a published release`);
+  }
+  if (channel === "stable" && release.prerelease) {
+    throw new Error(`${moduleEntry.id} release ${release.tag_name} is not a published release`);
+  }
+  if (channel === "beta" && !release.prerelease) {
+    throw new Error(`${moduleEntry.id} release ${release.tag_name} is not a prerelease`);
   }
 
   if (asset.name !== expectedPerRadioAssetName(moduleEntry.id, assetVersion)) {
@@ -290,7 +379,7 @@ export function applyVerifiedAsset(moduleEntry, selection, zipBuffer) {
     );
   }
 
-  const config = configFromZip(zipBuffer, moduleEntry.id);
+  const config = configFromZip(zipBuffer, moduleEntry.id, { channel });
   if (config.version !== assetVersion) {
     throw new Error(
       `${moduleEntry.id} zip config version ${config.version} does not match asset version ${assetVersion}`,
@@ -392,11 +481,23 @@ export function formatCatalog(catalog) {
   return `${lines.join("\n")}\n`;
 }
 
-export function validateCatalog(catalog, schema) {
+export function validateCatalog(catalog, schema, { channel = "stable", catalogLabel } = {}) {
+  const label = catalogLabel || (channel === "beta" ? "catalog-beta.json" : "catalog.json");
+  const versionPattern =
+    channel === "beta" ? BETA_DRIVER_VERSION_PATTERN : STABLE_DRIVER_VERSION_PATTERN;
   const errors = [];
   checkSchema(catalog, schema, "catalog", errors);
   if (catalog && Array.isArray(catalog.modules)) {
     catalog.modules.forEach((moduleEntry, index) => {
+      if (moduleEntry && typeof moduleEntry.version === "string" && !versionPattern.test(moduleEntry.version)) {
+        const expected =
+          channel === "beta"
+            ? "a major.minor.patch-beta.n version"
+            : "a major.minor.patch version";
+        errors.push(
+          `catalog.modules[${index}].version must be ${expected} (${moduleEntry.id || "unknown"})`,
+        );
+      }
       if (moduleEntry && isPlaceholderIntegrity(moduleEntry.integrity)) {
         errors.push(
           `catalog.modules[${index}].integrity is a placeholder and must not be published (${moduleEntry.id || "unknown"})`,
@@ -406,9 +507,42 @@ export function validateCatalog(catalog, schema) {
     });
   }
   if (errors.length > 0) {
-    throw new Error(`catalog.json is not publishable:\n${errors.join("\n")}`);
+    throw new Error(`${label} is not publishable:\n${errors.join("\n")}`);
   }
-  parseModuleCatalog(JSON.stringify(catalog));
+  parseModuleCatalog(JSON.stringify(catalog), { channel });
+}
+
+/**
+ * Remove beta catalog entries graduated to a higher stable version (ADR 0015).
+ */
+export function pruneGraduatedBetaEntries(betaCatalog, stableCatalog) {
+  const stableById = new Map(
+    (stableCatalog?.modules || []).map((moduleEntry) => [moduleEntry.id, moduleEntry]),
+  );
+  const modules = [];
+  const changes = [];
+
+  for (const betaEntry of betaCatalog.modules || []) {
+    const stableEntry = stableById.get(betaEntry.id);
+    if (stableEntry && compareDriverVersions(stableEntry.version, betaEntry.version) > 0) {
+      changes.push({
+        id: betaEntry.id,
+        action: "graduated",
+        from: betaEntry.version,
+        to: stableEntry.version,
+      });
+      continue;
+    }
+    modules.push(betaEntry);
+  }
+
+  return {
+    catalog: {
+      ...betaCatalog,
+      modules,
+    },
+    changes,
+  };
 }
 
 function assertReleaseOwnerMatchesTier(moduleEntry, index, errors) {
@@ -648,10 +782,11 @@ function githubHeaders(token) {
   return headers;
 }
 
-export async function syncCatalog(catalog, { token, fetchImpl } = {}) {
+export async function syncCatalog(catalog, { channel = "stable", token, fetchImpl } = {}) {
   const modules = [];
   const changes = [];
   const releasesByRepo = new Map();
+  const selectAsset = channel === "beta" ? selectHighestBetaAsset : selectHighestPerRadioAsset;
 
   for (const moduleEntry of catalog.modules) {
     if (moduleTier(moduleEntry) === "community") {
@@ -674,11 +809,15 @@ export async function syncCatalog(catalog, { token, fetchImpl } = {}) {
       releasesByRepo.set(repoKey, releases);
     }
 
-    const selection = selectHighestPerRadioAsset(releases, moduleEntry.id);
+    const selection = selectAsset(releases, moduleEntry.id);
     if (!selection) {
       if (isPlaceholderIntegrity(moduleEntry.integrity)) {
+        const assetHint =
+          channel === "beta"
+            ? `radio-module-${moduleEntry.id}-<beta-version>.zip`
+            : `radio-module-${moduleEntry.id}-<semver>.zip`;
         throw new Error(
-          `${moduleEntry.id} has no published radio-module-${moduleEntry.id}-<semver>.zip and its integrity is a placeholder`,
+          `${moduleEntry.id} has no published ${assetHint} and its integrity is a placeholder`,
         );
       }
       modules.push(moduleEntry);
@@ -687,13 +826,13 @@ export async function syncCatalog(catalog, { token, fetchImpl } = {}) {
         action: "unchanged",
         from: moduleEntry.version,
         to: moduleEntry.version,
-        reason: "no published per-radio asset",
+        reason: channel === "beta" ? "no published beta per-radio asset" : "no published per-radio asset",
       });
       continue;
     }
 
     const zipBuffer = await downloadZip(selection.asset.browser_download_url, fetchImpl);
-    const result = applyVerifiedAsset(moduleEntry, selection, zipBuffer);
+    const result = applyVerifiedAsset(moduleEntry, selection, zipBuffer, channel);
     modules.push(result.module);
     changes.push(result.change);
   }
@@ -707,40 +846,105 @@ export async function syncCatalog(catalog, { token, fetchImpl } = {}) {
   };
 }
 
+export async function syncCatalogChannel(catalogPath, channel, {
+  dryRun,
+  schema,
+  schemaPath,
+  stableCatalogForPrune,
+  token,
+  fetchImpl,
+} = {}) {
+  const catalogLabel = channel === "beta" ? "catalog-beta.json" : "catalog.json";
+  const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
+  let { catalog: nextCatalog, changes } = await syncCatalog(catalog, { channel, token, fetchImpl });
+
+  if (channel === "beta" && stableCatalogForPrune) {
+    const pruned = pruneGraduatedBetaEntries(nextCatalog, stableCatalogForPrune);
+    nextCatalog = pruned.catalog;
+    changes = [...changes, ...pruned.changes];
+  }
+
+  validateCatalog(nextCatalog, schema, { channel, catalogLabel });
+
+  const currentText = readFileSync(catalogPath, "utf8");
+  const nextText = formatCatalog(nextCatalog);
+  const wrote = !dryRun && currentText !== nextText;
+  if (wrote) {
+    writeFileSync(catalogPath, nextText);
+  }
+
+  return { catalogPath, catalogLabel, channel, nextCatalog, wrote, changes, dryRun };
+}
+
 export async function main(argv = process.argv.slice(2), env = process.env, fetchImpl = fetch) {
   const options = parseArgs(argv);
   const schema = JSON.parse(readFileSync(options.schemaPath, "utf8"));
-  const catalog = JSON.parse(readFileSync(options.catalogPath, "utf8"));
   const token = env.GITHUB_TOKEN || env.GH_TOKEN || "";
-  const { catalog: nextCatalog, changes } = await syncCatalog(catalog, { token, fetchImpl });
-  validateCatalog(nextCatalog, schema);
+  const runs = channelsToRun(options.channel);
+  const channelReports = [];
+  let stableCatalogForPrune;
 
-  const currentText = readFileSync(options.catalogPath, "utf8");
-  const nextText = formatCatalog(nextCatalog);
-  const wrote = !options.dryRun && currentText !== nextText;
-  if (wrote) {
-    writeFileSync(options.catalogPath, nextText);
+  for (const channel of runs) {
+    const catalogPath =
+      options.catalogPath && runs.length === 1
+        ? options.catalogPath
+        : defaultCatalogPath(channel);
+
+    if (channel === "stable") {
+      const result = await syncCatalogChannel(catalogPath, channel, {
+        dryRun: options.dryRun,
+        schema,
+        token,
+        fetchImpl,
+      });
+      stableCatalogForPrune = result.nextCatalog;
+      channelReports.push(result);
+      continue;
+    }
+
+    const stableForPrune =
+      stableCatalogForPrune ??
+      JSON.parse(readFileSync(defaultCatalogPath("stable"), "utf8"));
+    const result = await syncCatalogChannel(catalogPath, channel, {
+      dryRun: options.dryRun,
+      schema,
+      stableCatalogForPrune: stableForPrune,
+      token,
+      fetchImpl,
+    });
+    channelReports.push(result);
   }
 
   const report = {
     dryRun: options.dryRun,
-    wrote,
-    changes,
+    wrote: channelReports.some((entry) => entry.wrote),
+    channels: channelReports.map((entry) => ({
+      channel: entry.channel,
+      catalogPath: entry.catalogPath,
+      wrote: entry.wrote,
+      changes: entry.changes,
+    })),
+    changes: channelReports.flatMap((entry) =>
+      entry.changes.map((change) => ({ ...change, channel: entry.channel })),
+    ),
   };
+
   if (options.reportPath) {
     writeFileSync(options.reportPath, `${JSON.stringify(report, null, 2)}\n`);
   }
 
-  for (const change of changes) {
-    const suffix = change.reason ? ` (${change.reason})` : "";
-    console.log(`${change.id}: ${change.action} ${change.from} -> ${change.to}${suffix}`);
-  }
-  if (options.dryRun) {
-    console.log("dry-run: catalog.json was not modified");
-  } else if (wrote) {
-    console.log(`updated ${options.catalogPath}`);
-  } else {
-    console.log("catalog.json already matches the published releases");
+  for (const entry of channelReports) {
+    for (const change of entry.changes) {
+      const suffix = change.reason ? ` (${change.reason})` : "";
+      console.log(`[${entry.channel}] ${change.id}: ${change.action} ${change.from} -> ${change.to}${suffix}`);
+    }
+    if (options.dryRun) {
+      console.log(`dry-run: ${entry.catalogLabel} was not modified`);
+    } else if (entry.wrote) {
+      console.log(`updated ${entry.catalogPath}`);
+    } else {
+      console.log(`${entry.catalogLabel} already matches the published releases`);
+    }
   }
 
   return report;

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Validate catalog.json and check community release pins (ADR 0012).
+ * Validate catalog.json, catalog-beta.json, and check community release pins (ADR 0012).
  *
  * Official entries are refreshed by scripts/update-catalog.mjs. A community entry is
  * pinned, so this script downloads that zip and requires the SHA-256 to match integrity.
@@ -12,14 +12,21 @@ import { validateCatalog, verifyCommunityPins } from "./update-catalog.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const schema = JSON.parse(readFileSync(resolve(root, "catalog.schema.json"), "utf8"));
-const catalog = JSON.parse(readFileSync(resolve(root, "catalog.json"), "utf8"));
+const stable = JSON.parse(readFileSync(resolve(root, "catalog.json"), "utf8"));
+const beta = JSON.parse(readFileSync(resolve(root, "catalog-beta.json"), "utf8"));
 
-validateCatalog(catalog, schema);
-const errors = await verifyCommunityPins(catalog);
+validateCatalog(stable, schema, { channel: "stable" });
+validateCatalog(beta, schema, { channel: "beta" });
+
+const errors = [...(await verifyCommunityPins(stable)), ...(await verifyCommunityPins(beta))];
 if (errors.length > 0) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
 
-const pinned = catalog.modules.filter((entry) => entry.tier === "community").length;
-console.log(`catalog.json is valid (${pinned} community pin${pinned === 1 ? "" : "s"} checked)`);
+const pinned =
+  stable.modules.filter((entry) => entry.tier === "community").length +
+  beta.modules.filter((entry) => entry.tier === "community").length;
+console.log(
+  `catalog.json and catalog-beta.json are valid (${pinned} community pin${pinned === 1 ? "" : "s"} checked)`,
+);
