@@ -81,26 +81,8 @@ Beta drivers live in [`catalog-beta.json`](./catalog-beta.json), not in `catalog
 The zip must be attached to a GitHub release marked **prerelease**. The asset name is `radio-module-<id>-<major.minor.patch>-beta.<n>.zip` and the config inside the zip must use the same `version` string. In the module repository:
 
 ```bash
-yarn pack:beta quansheng-uvk5 1
-gh release create beta-quansheng-uvk5-1.0.0-beta.1 --prerelease dist-release/radio-module-quansheng-uvk5-1.0.0-beta.1.zip
-```
-
-Example entry shape (once `radio-module-quansheng` publishes the first prerelease):
-
-```json
-{
-  "id": "quansheng-uvk5",
-  "package": "@springfield/radio-module-quansheng-uvk5",
-  "manufacturer": "Quansheng",
-  "name": "Quansheng UV-K5",
-  "description": "Read-only beta for stock firmware 2.01.x",
-  "tier": "official",
-  "version": "1.0.0-beta.1",
-  "config": "configs/quansheng-uvk5.json",
-  "minApiVersion": "18.8.0",
-  "downloadUrl": "https://github.com/springfield-ham-radio/radio-module-quansheng/releases/download/beta-quansheng-uvk5-1.0.0-beta.1/radio-module-quansheng-uvk5-1.0.0-beta.1.zip",
-  "integrity": "sha256:<64 hex of the zip>"
-}
+yarn pack:beta <id> <n>
+gh release create beta-<id>-<version> --prerelease dist-release/radio-module-<id>-<version>.zip
 ```
 
 `tier: community` beta entries are pinned like community stable entries. Graduate by releasing the same `major.minor.patch` as a normal (non-prerelease) release and listing it in `catalog.json`; the sync removes the beta entry when stable sorts higher.
