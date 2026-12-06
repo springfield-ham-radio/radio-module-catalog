@@ -314,7 +314,11 @@ test("main without --channel runs the stable pass then the beta pass", async () 
 
   try {
     const report = await main(["--dry-run", "--catalog", catalogPath], {}, async (url) => {
-      throw new Error(`unexpected URL ${url}`);
+      const href = String(url);
+      if (href.includes("radio-module-quansheng/releases?")) {
+        return { ok: true, json: async () => [] };
+      }
+      throw new Error(`unexpected URL ${href}`);
     });
     assert.deepEqual(
       report.channels.map((entry) => entry.channel),
@@ -350,11 +354,12 @@ test("validateCatalog enforces channel-specific versions", () => {
   });
 });
 
-test("catalog-beta.json ships empty and validates", () => {
+test("catalog-beta.json lists quansheng-uvk5 and validates", () => {
   const text = readFileSync(new URL("../catalog-beta.json", import.meta.url), "utf8");
   const beta = JSON.parse(text);
   assert.equal(beta.schemaVersion, 3);
-  assert.deepEqual(beta.modules, []);
+  assert.equal(beta.modules.length, 1);
+  assert.equal(beta.modules[0].id, "quansheng-uvk5");
   validateCatalog(beta, schema, { channel: "beta" });
   // A sync with nothing to change must leave the file byte-identical, or it opens a sync PR.
   assert.equal(formatCatalog(beta), text);

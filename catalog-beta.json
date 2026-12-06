@@ -1,4 +1,17 @@
 {
   "schemaVersion": 3,
-  "modules": []
+  "modules": [
+    {
+      "id": "quansheng-uvk5",
+      "package": "@springfield/radio-module-quansheng-uvk5",
+      "manufacturer": "Quansheng",
+      "name": "Quansheng UV-K5",
+      "tier": "official",
+      "version": "1.0.0-beta.1",
+      "config": "configs/quansheng-uvk5.json",
+      "minApiVersion": "18.9.0",
+      "downloadUrl": "https://github.com/springfield-ham-radio/radio-module-quansheng/releases/download/beta-quansheng-uvk5-1.0.0-beta.1/radio-module-quansheng-uvk5-1.0.0-beta.1.zip",
+      "integrity": "sha256:b9e62cdd872623037c5c7a6d4cfb36831b8177e4c972f274203205e8123d2c73"
+    }
+  ]
 }
