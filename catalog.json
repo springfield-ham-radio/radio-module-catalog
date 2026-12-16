@@ -44,11 +44,11 @@
       "name": "Baofeng UV-5R / UV-5R Plus",
       "description": "Baofeng UV-5R series (UV-5R and UV-5RE Plus share one config)",
       "tier": "official",
-      "version": "3.8.0",
+      "version": "3.8.1",
       "config": "configs/baofeng-uv5r.json",
       "minApiVersion": "18.0.1",
-      "downloadUrl": "https://github.com/springfield-ham-radio/radio-module-baofeng/releases/download/v4.2.0/radio-module-baofeng-uv5r-3.8.0.zip",
-      "integrity": "sha256:6937b4f1d3a84c9c73e0254d487c604a982c4d88a4aab7c01fc38b4c199eb14a"
+      "downloadUrl": "https://github.com/springfield-ham-radio/radio-module-baofeng/releases/download/v4.2.3/radio-module-baofeng-uv5r-3.8.1.zip",
+      "integrity": "sha256:24e16e5904a42c109b9efeb70cfb87f32a4ecd04c203800ee8930ead0417bdde"
     }
   ]
 }
