@@ -31,11 +31,11 @@
       "manufacturer": "Kenwood",
       "name": "Kenwood TM-D710A",
       "tier": "official",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "config": "configs/kenwood-tm-d710a.json",
       "minApiVersion": "18.3.0",
-      "downloadUrl": "https://github.com/springfield-ham-radio/radio-module-kenwood/releases/download/v2.12.0/radio-module-kenwood-tm-d710a-1.16.0.zip",
-      "integrity": "sha256:059505750dd6050836e67a8ba8a5a80e5562fe08b8284b1f6c7d4c59fe1b630d"
+      "downloadUrl": "https://github.com/springfield-ham-radio/radio-module-kenwood/releases/download/v2.38.0/radio-module-kenwood-tm-d710a-1.17.0.zip",
+      "integrity": "sha256:afda7899236bf656a32959e1109ee5ab50cd2d2b90b8447d0d66ea5e61c2ccdc"
     },
     {
       "id": "baofeng-uv5r",
